@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!--
+            Declaración de parámetros globales del sistema (ir.config_parameter).
+            Agregue aquí registros de ir.config_parameter que deban mantenerse
+            portables y centralizados para la instalación base de Odoo 19.
+        -->
+    </data>
+</odoo>
