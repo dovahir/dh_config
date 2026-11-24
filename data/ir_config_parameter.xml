@@ -6,5 +6,7 @@
             Agregue aquí registros de ir.config_parameter que deban mantenerse
             portables y centralizados para la instalación base de Odoo 19.
         -->
+        <!-- Cuenta de cliente: Registro gratis -->
+        <function model="ir.config_parameter" name="set_param" eval="('auth_signup.invitation_scope', 'b2c')"/>
     </data>
 </odoo>
