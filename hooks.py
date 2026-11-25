@@ -1,7 +1,44 @@
 # -*- coding: utf-8 -*-
 import logging
 
+from odoo import tools
+
 _logger = logging.getLogger(__name__)
+
+
+class _OdooConfigIrLoggingHandler(logging.Handler):
+    """Handler temporal para persistir en ir.logging los avisos emitidos por hooks.py."""
+
+    def __init__(self, env):
+        super().__init__(level=logging.INFO)
+        self.env = env
+        self._emitting = False
+
+    def emit(self, record):
+        if self._emitting:
+            return
+        self._emitting = True
+        try:
+            message = record.getMessage()
+            traceback = getattr(record, "exc_text", "")
+            if traceback:
+                message = f"{message}\n{traceback}"
+            with self.env.cr.savepoint():
+                self.env["ir.logging"].sudo().create({
+                    "name": record.name or __name__,
+                    "type": "server",
+                    "dbname": self.env.cr.dbname,
+                    "level": logging.getLevelName(record.levelno),
+                    "message": message,
+                    "path": record.pathname or "",
+                    "func": record.funcName or "",
+                    "line": str(record.lineno or 0),
+                })
+        except Exception:
+            # Evitar que un fallo secundario de bitácora aborte la instalación del módulo
+            return
+        finally:
+            self._emitting = False
 
 
 def _get_main_company(env):
@@ -109,9 +146,18 @@ def _apply_ir_defaults(env):
 
 def apply_native_configurations(env):
     """Orquesta la aplicación ordenada e idempotente de configuraciones nativas."""
-    _apply_config_settings(env)
-    _apply_ir_defaults(env)
-    _log_omitted_module_uninstalls(env)
+    handler = None
+    # Si el servidor no persiste logs globales en BD (--log-db), guardar los de odoo_config
+    if not tools.config.get("log_db"):
+        handler = _OdooConfigIrLoggingHandler(env)
+        _logger.addHandler(handler)
+    try:
+        _apply_config_settings(env)
+        _apply_ir_defaults(env)
+        _log_omitted_module_uninstalls(env)
+    finally:
+        if handler is not None:
+            _logger.removeHandler(handler)
 
 
 def post_init_hook(env):

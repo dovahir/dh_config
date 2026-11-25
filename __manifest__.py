@@ -16,6 +16,7 @@ Características principales:
 - Desactiva el envío automático de confirmaciones por mensaje de texto en Inventario para la empresa principal.
 - Habilita la aprobación de órdenes de compra a partir de un importe mínimo configurado y desactiva el recordatorio automático de entrega a proveedores.
 - Configura Ventas con listas de precios, advertencias de venta, bloqueo de órdenes confirmadas, facturación sobre lo entregado y registro abierto de cuentas de cliente, desactivando plantillas de cotización, firma y pago en línea en la empresa principal.
+- Conserva en el registro interno del sistema los avisos relevantes generados durante la configuración inicial.
 - Facilita replicar la misma configuración base en nuevas instalaciones o ambientes de prueba.
     """,
     "author": "Aldahir",
