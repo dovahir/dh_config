@@ -100,6 +100,7 @@ def _apply_config_settings(env):
         # Inventario
         "group_stock_production_lot": True,
         "group_stock_multi_locations": True,
+        "group_stock_adv_location": False,
         # Compras
         "group_send_reminder": False,
         # Ventas
@@ -108,6 +109,8 @@ def _apply_config_settings(env):
         "group_warning_sale": True,
         "group_auto_done_setting": True,
         "default_invoice_policy": "delivery",
+        # Alquiler
+        "group_rental_stock_picking": True,
     }
 
     # Ajustes dependientes de compañía (aplicados inicialmente a la compañía principal)
@@ -136,12 +139,40 @@ def _apply_config_settings(env):
 def _apply_ir_defaults(env):
     """Aplica valores predeterminados idempotentes mediante ir.default.
 
-    Guía para ajustes futuros:
-    - Registrar valores por defecto utilizando
-      ``env["ir.default"].set(model_name, field_name, value, company_id=...)``
-      para evitar sobrescrituras ambiguas y mantener trazabilidad por compañía.
+    Establece en 0.0 las tarifas por retraso y el tiempo de preparación de
+    productos en Alquiler (product.template) tanto a nivel global
+    (company_id=False, para futuras compañías) como explícitamente para cada
+    compañía existente en la instancia.
     """
-    return
+    ir_default = env["ir.default"].sudo()
+    companies = env["res.company"].sudo().search([])
+
+    rental_product_defaults = (
+        ("product.template", "extra_hourly", 0.0),
+        ("product.template", "extra_daily", 0.0),
+        ("product.template", "preparation_time", 0.0),
+    )
+
+    # Default global para nuevas compañías creadas en el futuro
+    for model_name, field_name, value in rental_product_defaults:
+        ir_default.set(model_name, field_name, value, company_id=False)
+
+    # Default explícito por cada compañía existente
+    for company in companies:
+        for model_name, field_name, value in rental_product_defaults:
+            ir_default.set(model_name, field_name, value, company_id=company.id)
+
+    defaults_summary = ", ".join(
+        f"{model_name}.{field_name}={value!r}"
+        for model_name, field_name, value in rental_product_defaults
+    )
+    company_names = ", ".join(companies.mapped("name")) or "ninguna"
+    _logger.info(
+        "odoo_config: valores predeterminados ir.default aplicados globalmente "
+        "(company_id=False) y para todas las compañías existentes (%s): %s.",
+        company_names,
+        defaults_summary,
+    )
 
 
 def apply_native_configurations(env):

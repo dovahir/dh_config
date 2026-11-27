@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <!--
+            Reglas de automatización nativas (base.automation) y sus acciones de servidor
+            asociadas (ir.actions.server) para archivado automático en Flotilla y Mantenimiento.
+        -->
+
+        <!-- 1. Flotilla: archivar vehículo al pasar a cualquier estado de baja -->
+        <record id="automation_archive_fleet_vehicle_on_downgrade" model="base.automation">
+            <field name="name">Flotilla: Archivar vehículo al pasar a baja</field>
+            <field name="model_id" ref="fleet.model_fleet_vehicle"/>
+            <field name="trigger">on_create_or_write</field>
+            <field name="trigger_field_ids" eval="[Command.set([ref('fleet.field_fleet_vehicle__state_id')])]"/>
+            <field name="active" eval="True"/>
+        </record>
+
+        <record id="action_server_archive_fleet_vehicle_on_downgrade" model="ir.actions.server">
+            <field name="name">Archivar vehículo en estado de baja</field>
+            <field name="model_id" ref="fleet.model_fleet_vehicle"/>
+            <field name="base_automation_id" ref="automation_archive_fleet_vehicle_on_downgrade"/>
+            <field name="usage">base_automation</field>
+            <field name="state">code</field>
+            <field name="code">
+if records:
+    downgrade_xmlids = (
+        'fleet.fleet_vehicle_state_downgraded',
+        'odoo_config.fleet_state_total_loss',
+        'odoo_config.fleet_state_sold',
+    )
+    downgrade_state_ids = set()
+    for xmlid in downgrade_xmlids:
+        state = env.ref(xmlid, raise_if_not_found=False)
+        if state:
+            downgrade_state_ids.add(state.id)
+    if downgrade_state_ids:
+        vehicles_to_archive = model.browse()
+        for vehicle in records:
+            if vehicle.active and vehicle.state_id.id in downgrade_state_ids:
+                vehicles_to_archive |= vehicle
+        if vehicles_to_archive:
+            vehicles_to_archive.write({'active': False})
+</field>
+        </record>
+
+        <!-- 2. Mantenimiento: archivar equipo al registrar fecha de desecho (scrap_date) -->
+        <record id="automation_archive_maintenance_equipment_on_scrap" model="base.automation">
+            <field name="name">Mantenimiento: Archivar equipo dado de baja</field>
+            <field name="model_id" ref="maintenance.model_maintenance_equipment"/>
+            <field name="trigger">on_create_or_write</field>
+            <field name="trigger_field_ids" eval="[Command.set([ref('maintenance.field_maintenance_equipment__scrap_date')])]"/>
+            <field name="active" eval="True"/>
+        </record>
+
+        <record id="action_server_archive_maintenance_equipment_on_scrap" model="ir.actions.server">
+            <field name="name">Archivar equipo con fecha de desecho</field>
+            <field name="model_id" ref="maintenance.model_maintenance_equipment"/>
+            <field name="base_automation_id" ref="automation_archive_maintenance_equipment_on_scrap"/>
+            <field name="usage">base_automation</field>
+            <field name="state">code</field>
+            <field name="code">
+if records:
+    equipments_to_archive = model.browse()
+    for equipment in records:
+        if equipment.active and equipment.scrap_date:
+            equipments_to_archive |= equipment
+    if equipments_to_archive:
+        equipments_to_archive.write({'active': False})
+</field>
+        </record>
+    </data>
+</odoo>
