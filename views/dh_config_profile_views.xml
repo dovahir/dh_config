@@ -1,0 +1,281 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_dh_config_profile_list" model="ir.ui.view">
+        <field name="name">dh.config.profile.list</field>
+        <field name="model">dh.config.profile</field>
+        <field name="arch" type="xml">
+            <list string="Perfiles de Configuración Base">
+                <field name="name"/>
+                <field name="state" widget="badge"
+                       decoration-info="state == 'apps_installed'"
+                       decoration-success="state == 'configured'"
+                       decoration-muted="state == 'draft'"/>
+                <field name="target_company_ids" widget="many2many_tags"/>
+                <field name="pending_modules_count" optional="show"/>
+                <field name="missing_modules_count" optional="hide"/>
+                <field name="last_install_date" optional="show"/>
+                <field name="last_config_date" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_dh_config_profile_search" model="ir.ui.view">
+        <field name="name">dh.config.profile.search</field>
+        <field name="model">dh.config.profile</field>
+        <field name="arch" type="xml">
+            <search string="Buscar Perfiles de Configuración">
+                <field name="name"/>
+                <field name="target_company_ids"/>
+                <filter name="filter_draft" string="Borrador" domain="[('state', '=', 'draft')]"/>
+                <filter name="filter_apps_installed" string="Apps instaladas" domain="[('state', '=', 'apps_installed')]"/>
+                <filter name="filter_configured" string="Configurado" domain="[('state', '=', 'configured')]"/>
+                <group>
+                    <filter name="group_state" string="Estado" context="{'group_by': 'state'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_dh_config_profile_form" model="ir.ui.view">
+        <field name="name">dh.config.profile.form</field>
+        <field name="model">dh.config.profile</field>
+        <field name="arch" type="xml">
+            <form string="Perfil de Configuración Base Odoo 19">
+                <header>
+                    <button name="action_install_selected_modules"
+                            string="Paso 1: Instalar aplicaciones"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'draft'"
+                            groups="base.group_system"/>
+                    <button name="action_install_selected_modules"
+                            string="Paso 1: Instalar aplicaciones"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state == 'draft'"
+                            groups="base.group_system"/>
+                    <button name="action_apply_configurations"
+                            string="Paso 2: Aplicar configuraciones"
+                            type="object"
+                            class="btn-primary"
+                            invisible="state != 'apps_installed'"
+                            groups="base.group_system"/>
+                    <button name="action_apply_configurations"
+                            string="Paso 2: Aplicar configuraciones"
+                            type="object"
+                            class="btn-secondary"
+                            invisible="state == 'apps_installed'"
+                            groups="base.group_system"/>
+                    <button name="action_refresh_module_status"
+                            string="Actualizar estado de módulos"
+                            type="object"
+                            class="btn-secondary"
+                            groups="base.group_system"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,apps_installed,configured"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box"/>
+                    <div name="discarded_warning_banner"
+                         class="alert alert-warning bg-warning bg-opacity-10 border border-warning-subtle mb-3"
+                         role="alert"
+                         invisible="not discarded_installed_warning">
+                        <div class="fw-bold mb-1">
+                            <i class="fa fa-exclamation-triangle me-2" title="Advertencia"/>
+                            Módulos descartados detectados
+                        </div>
+                        <field name="discarded_installed_warning" readonly="1" nolabel="1"/>
+                    </div>
+                    <div name="no_companies_warning_banner"
+                         class="alert alert-info bg-info bg-opacity-10 border border-info-subtle mb-3"
+                         role="alert"
+                         invisible="target_company_ids">
+                        <i class="fa fa-info-circle me-2" title="Información"/>
+                        No hay compañías destino seleccionadas: en el Paso 2 se omitirán los ajustes dependientes de compañía.
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1>
+                            <field name="name" placeholder="Ej. Configuración Base Producción"/>
+                        </h1>
+                    </div>
+                    <group name="profile_main_group">
+                        <group name="profile_scope_group" string="Alcance Multi-compañía">
+                            <field name="target_company_ids"
+                                   widget="many2many_tags"
+                                   options="{'no_create': True, 'no_create_edit': True}"
+                                   placeholder="Seleccione una o más compañías"/>
+                            <field name="pending_modules_count" readonly="1"/>
+                            <field name="missing_modules_count" readonly="1"/>
+                        </group>
+                        <group name="profile_trace_group" string="Últimas ejecuciones">
+                            <field name="last_install_date"/>
+                            <field name="last_install_user_id"/>
+                            <field name="last_config_date"/>
+                            <field name="last_config_user_id"/>
+                        </group>
+                    </group>
+
+                    <notebook name="profile_notebook">
+                        <page name="page_step1_apps" string="Paso 1: Aplicaciones">
+                            <div class="text-muted small mb-3">
+                                Seleccione los bloques de aplicaciones nativas a instalar. Los bloques base vienen marcados por defecto y pueden desmarcarse.
+                                En bases de datos nuevas, puede usar los botones de instalación por bloque para avanzar en tandas sin agotar el tiempo de espera HTTP.
+                            </div>
+                            <group name="step1_blocks_group">
+                                <group name="step1_base_blocks" string="Bloques base (marcados por defecto)">
+                                    <label for="install_block_contacts_hr"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_contacts_hr"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'contacts_hr'}"/>
+                                    </div>
+                                    <label for="install_block_stock"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_stock"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'stock'}"/>
+                                    </div>
+                                    <label for="install_block_purchase"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_purchase"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'purchase'}"/>
+                                    </div>
+                                    <label for="install_block_sale"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_sale"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'sale'}"/>
+                                    </div>
+                                    <label for="install_block_fleet"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_fleet"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'fleet'}"/>
+                                    </div>
+                                    <label for="install_block_maintenance"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_maintenance"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'maintenance'}"/>
+                                    </div>
+                                    <label for="install_block_renting"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_renting"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'renting'}"/>
+                                    </div>
+                                    <label for="install_block_intercompany"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_intercompany"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'intercompany'}"/>
+                                    </div>
+                                </group>
+                                <group name="step1_optional_blocks" string="Bloques opcionales">
+                                    <label for="install_block_l10n_mx"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_l10n_mx"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'l10n_mx'}"/>
+                                    </div>
+                                    <label for="install_block_purchase_matrix"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_purchase_matrix"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'purchase_matrix'}"/>
+                                    </div>
+                                    <label for="install_block_sale_matrix"/>
+                                    <div class="d-flex align-items-center justify-content-between gap-2">
+                                        <field name="install_block_sale_matrix"/>
+                                        <button name="action_install_block" type="object" string="Instalar bloque"
+                                                class="btn btn-secondary btn-sm" context="{'dh_config_block': 'sale_matrix'}"/>
+                                    </div>
+                                </group>
+                            </group>
+                            <separator string="Estado en vivo de módulos"/>
+                            <field name="module_status_html" readonly="1" nolabel="1"/>
+                        </page>
+
+                        <page name="page_step2_settings" string="Paso 2: Configuraciones">
+                            <div class="text-muted small mb-3">
+                                Active únicamente las secciones que desea aplicar. Cuando una sección está apagada, el Paso 2 no modifica ningún ajuste de ese dominio.
+                                Dentro de cada sección activa, cada casilla refleja directamente el estado objetivo (marcado = activar, desmarcado = desactivar).
+                            </div>
+                            <group name="step2_sections_col1">
+                                <group name="step2_product_group" string="Productos">
+                                    <field name="apply_product_config" widget="boolean_toggle"/>
+                                    <field name="group_product_variant" invisible="not apply_product_config"/>
+                                    <field name="group_uom" invisible="not apply_product_config"/>
+                                </group>
+                                <group name="step2_variant_limit_group" string="Límite de variantes (opcional)">
+                                    <field name="apply_dynamic_variant_limit" widget="boolean_toggle"/>
+                                    <field name="dynamic_variant_limit" invisible="not apply_dynamic_variant_limit"/>
+                                </group>
+                                <group name="step2_stock_group" string="Inventario">
+                                    <field name="apply_stock_config" widget="boolean_toggle"/>
+                                    <field name="group_stock_production_lot" invisible="not apply_stock_config"/>
+                                    <field name="group_stock_multi_locations" invisible="not apply_stock_config"/>
+                                    <field name="group_stock_adv_location" invisible="not apply_stock_config"/>
+                                    <field name="group_stock_tracking_owner" invisible="not apply_stock_config"/>
+                                    <field name="stock_text_confirmation" invisible="not apply_stock_config"/>
+                                </group>
+                                <group name="step2_purchase_group" string="Compras">
+                                    <field name="apply_purchase_config" widget="boolean_toggle"/>
+                                    <field name="group_send_reminder" invisible="not apply_purchase_config"/>
+                                    <field name="po_order_approval" invisible="not apply_purchase_config"/>
+                                    <field name="po_double_validation_amount" invisible="not apply_purchase_config"/>
+                                </group>
+                            </group>
+                            <group name="step2_sections_col2">
+                                <group name="step2_sale_group" string="Ventas y Portal">
+                                    <field name="apply_sale_config" widget="boolean_toggle"/>
+                                    <field name="auth_signup_invitation_scope" invisible="not apply_sale_config"/>
+                                    <field name="group_product_pricelist" invisible="not apply_sale_config"/>
+                                    <field name="group_sale_order_template" invisible="not apply_sale_config"/>
+                                    <field name="group_warning_sale" invisible="not apply_sale_config"/>
+                                    <field name="group_auto_done_setting" invisible="not apply_sale_config"/>
+                                    <field name="default_invoice_policy" invisible="not apply_sale_config"/>
+                                    <field name="portal_confirmation_sign" invisible="not apply_sale_config"/>
+                                    <field name="portal_confirmation_pay" invisible="not apply_sale_config"/>
+                                </group>
+                                <group name="step2_rental_group" string="Alquiler">
+                                    <field name="apply_rental_config" widget="boolean_toggle"/>
+                                    <field name="group_rental_stock_picking" invisible="not apply_rental_config"/>
+                                    <field name="apply_rental_defaults_global" invisible="not apply_rental_config"/>
+                                    <field name="rental_extra_hourly" invisible="not apply_rental_config"/>
+                                    <field name="rental_extra_daily" invisible="not apply_rental_config"/>
+                                    <field name="rental_preparation_time" invisible="not apply_rental_config"/>
+                                </group>
+                                <group name="step2_analytic_group" string="Contabilidad analítica (opcional)">
+                                    <field name="apply_analytic_config" widget="boolean_toggle"/>
+                                    <field name="group_analytic_accounting" invisible="not apply_analytic_config"/>
+                                </group>
+                            </group>
+                        </page>
+
+                        <page name="page_execution_log" string="Bitácora">
+                            <field name="execution_log" readonly="1" nolabel="1"
+                                   placeholder="Las ejecuciones de Paso 1 y Paso 2 registrarán aquí su resultado, advertencias y omisiones."/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_dh_config_profile" model="ir.actions.act_window">
+        <field name="name">Configuración Base (dh_config)</field>
+        <field name="res_model">dh.config.profile</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_dh_config_profile_search"/>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Cree un perfil de configuración base para preparar esta instancia
+            </p>
+            <p>
+                Instalar dh_config no realiza cambios automáticos. Cree un perfil, elija los bloques opcionales y las compañías destino, y ejecute el Paso 1 y el Paso 2 cuando esté listo.
+            </p>
+        </field>
+    </record>
+</odoo>

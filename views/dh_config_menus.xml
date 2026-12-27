@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem id="menu_dh_config_profile"
+              name="Configuración Base"
+              parent="base.menu_administration"
+              sequence="5"
+              action="action_dh_config_profile"
+              groups="base.group_system"/>
+</odoo>
