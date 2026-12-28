@@ -1,2 +1,3 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
 access_dh_config_profile_system,dh.config.profile.system,model_dh_config_profile,base.group_system,1,1,1,1
+access_dh_config_snapshot_system,dh.config.snapshot.system,model_dh_config_snapshot,base.group_system,1,1,1,1

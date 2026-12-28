@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_dh_config_snapshot_list" model="ir.ui.view">
+        <field name="name">dh.config.snapshot.list</field>
+        <field name="model">dh.config.snapshot</field>
+        <field name="arch" type="xml">
+            <list string="Respaldos de Configuración" create="false" edit="false">
+                <field name="name"/>
+                <field name="profile_id" optional="show"/>
+                <field name="trigger_type" widget="badge"
+                       decoration-info="trigger_type == 'auto_pre_apply'"
+                       decoration-muted="trigger_type == 'manual'"
+                       decoration-warning="trigger_type == 'auto_pre_restore'"/>
+                <field name="target_company_ids" widget="many2many_tags" optional="show"/>
+                <field name="create_date"/>
+                <field name="create_uid" optional="show"/>
+                <field name="restored_date" optional="show"/>
+                <field name="restored_user_id" optional="hide"/>
+                <button name="action_restore"
+                        string="Restaurar"
+                        type="object"
+                        icon="fa-undo"
+                        groups="base.group_system"
+                        confirm="¿Desea restaurar los ajustes contenidos en este respaldo? Antes de revertir se creará automáticamente un respaldo de seguridad. Nota: desactivar listas de precios archiva las activas; desactivar lotes/series o ubicaciones múltiples puede ser bloqueado por Odoo si hay registros en uso."/>
+                <button name="action_download_json"
+                        string="Descargar JSON"
+                        type="object"
+                        icon="fa-download"
+                        groups="base.group_system"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_dh_config_snapshot_search" model="ir.ui.view">
+        <field name="name">dh.config.snapshot.search</field>
+        <field name="model">dh.config.snapshot</field>
+        <field name="arch" type="xml">
+            <search string="Buscar Respaldos de Configuración">
+                <field name="name"/>
+                <field name="profile_id"/>
+                <field name="target_company_ids"/>
+                <filter name="filter_auto_pre_apply"
+                        string="Automático pre-Paso 2"
+                        domain="[('trigger_type', '=', 'auto_pre_apply')]"/>
+                <filter name="filter_manual"
+                        string="Manual"
+                        domain="[('trigger_type', '=', 'manual')]"/>
+                <filter name="filter_auto_pre_restore"
+                        string="Seguridad pre-restauración"
+                        domain="[('trigger_type', '=', 'auto_pre_restore')]"/>
+                <separator/>
+                <filter name="filter_restored"
+                        string="Restaurados"
+                        domain="[('restored_date', '!=', False)]"/>
+                <group>
+                    <filter name="group_profile_id"
+                            string="Perfil"
+                            context="{'group_by': 'profile_id'}"/>
+                    <filter name="group_trigger_type"
+                            string="Origen"
+                            context="{'group_by': 'trigger_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_dh_config_snapshot_form" model="ir.ui.view">
+        <field name="name">dh.config.snapshot.form</field>
+        <field name="model">dh.config.snapshot</field>
+        <field name="arch" type="xml">
+            <form string="Respaldo de Configuración Base" create="false" edit="false">
+                <header>
+                    <button name="action_restore"
+                            string="Restaurar ajustes"
+                            type="object"
+                            class="btn-primary"
+                            groups="base.group_system"
+                            confirm="¿Desea restaurar los ajustes contenidos en este respaldo? Antes de revertir se creará automáticamente un respaldo de seguridad. Nota: desactivar listas de precios archiva las activas; desactivar lotes/series o ubicaciones múltiples puede ser bloqueado por Odoo si hay registros en uso."/>
+                    <button name="action_download_json"
+                            string="Descargar JSON"
+                            type="object"
+                            class="btn-secondary"
+                            groups="base.group_system"/>
+                </header>
+                <sheet>
+                    <div name="snapshot_info_banner"
+                         class="alert alert-info bg-info bg-opacity-10 border border-info-subtle mb-3"
+                         role="alert">
+                        <i class="fa fa-info-circle me-2" title="Información"/>
+                        Los módulos instalados en el Paso 1 no se desinstalan al restaurar un respaldo.
+                        Antes de revertir los ajustes, se crea automáticamente un respaldo de seguridad.
+                    </div>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1>
+                            <field name="name"/>
+                        </h1>
+                    </div>
+                    <group name="snapshot_main_group">
+                        <group name="snapshot_origin_group" string="Origen y alcance">
+                            <field name="profile_id"
+                                   options="{'no_create': True, 'no_create_edit': True}"/>
+                            <field name="trigger_type" widget="badge"
+                                   decoration-info="trigger_type == 'auto_pre_apply'"
+                                   decoration-muted="trigger_type == 'manual'"
+                                   decoration-warning="trigger_type == 'auto_pre_restore'"/>
+                            <field name="target_company_ids" widget="many2many_tags"/>
+                            <field name="create_date"/>
+                            <field name="create_uid"/>
+                        </group>
+                        <group name="snapshot_restore_group" string="Última restauración">
+                            <field name="restored_date"/>
+                            <field name="restored_user_id"/>
+                            <field name="restored_summary" invisible="not restored_summary"/>
+                        </group>
+                    </group>
+
+                    <notebook name="snapshot_notebook">
+                        <page name="page_snapshot_summary" string="Ajustes respaldados">
+                            <field name="summary_html" readonly="1" nolabel="1"/>
+                        </page>
+                        <page name="page_snapshot_json" string="JSON técnico">
+                            <field name="payload_json" readonly="1" nolabel="1" class="font-monospace small"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_dh_config_snapshot" model="ir.actions.act_window">
+        <field name="name">Respaldos de Configuración</field>
+        <field name="res_model">dh.config.snapshot</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_dh_config_snapshot_search"/>
+        <field name="context">{'create': False}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">
+                Aún no hay respaldos registrados
+            </p>
+            <p>
+                Los respaldos se generan automáticamente antes de aplicar el Paso 2 (si la opción está activa) o manualmente desde el perfil de configuración.
+            </p>
+        </field>
+    </record>
+</odoo>

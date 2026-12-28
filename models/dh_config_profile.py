@@ -9,6 +9,9 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from .dh_config_logging import _DhConfigIrLoggingHandler
 
 _logger = logging.getLogger(__name__)
+# Logger padre del módulo para capturar también eventos emitidos desde modelos hermanos
+# (p. ej. dh_config_snapshot) preservando el record.name original en ir.logging.
+_MODULE_LOGGER = logging.getLogger(__name__.rsplit(".models.", 1)[0])
 
 # Bloques funcionales de módulos nativos para el Paso 1.
 # Cada tupla define: clave -> metadata del bloque y módulos técnicos.
@@ -117,6 +120,83 @@ DEFAULT_INVOICE_POLICY = "delivery"
 
 AUTH_SIGNUP_PARAM = "auth_signup.invitation_scope"
 DYNAMIC_VARIANT_LIMIT_PARAM = "product.dynamic_variant_limit"
+SALE_AUTO_INVOICE_PARAM = "sale.automatic_invoice"
+
+SNAPSHOT_PAYLOAD_VERSION = 1
+
+PARAM_OWNER_MODULES = {
+    AUTH_SIGNUP_PARAM: "auth_signup",
+    DYNAMIC_VARIANT_LIMIT_PARAM: "product",
+    SALE_AUTO_INVOICE_PARAM: "sale",
+}
+
+# Definición declarativa SSOT de las secciones del Paso 2.
+STEP2_SECTIONS = (
+    {
+        "switch_field": "apply_product_config",
+        "label": "Productos",
+        "global_fields": (
+            "group_product_variant",
+            "group_uom",
+        ),
+        "company_fields": (),
+    },
+    {
+        "switch_field": "apply_stock_config",
+        "label": "Inventario",
+        "global_fields": (
+            "group_stock_production_lot",
+            "group_stock_multi_locations",
+            "group_stock_adv_location",
+            "group_stock_tracking_owner",
+        ),
+        "company_fields": (
+            "stock_text_confirmation",
+        ),
+    },
+    {
+        "switch_field": "apply_purchase_config",
+        "label": "Compras",
+        "global_fields": (
+            "group_send_reminder",
+        ),
+        "company_fields": (
+            "po_order_approval",
+            "po_double_validation_amount",
+        ),
+    },
+    {
+        "switch_field": "apply_sale_config",
+        "label": "Ventas y Portal",
+        "global_fields": (
+            "group_product_pricelist",
+            "group_sale_order_template",
+            "group_warning_sale",
+            "group_auto_done_setting",
+            "default_invoice_policy",
+        ),
+        "company_fields": (
+            "portal_confirmation_sign",
+            "portal_confirmation_pay",
+        ),
+    },
+    {
+        "switch_field": "apply_rental_config",
+        "label": "Alquiler",
+        "global_fields": (
+            "group_rental_stock_picking",
+        ),
+        "company_fields": (),
+    },
+    {
+        "switch_field": "apply_analytic_config",
+        "label": "Contabilidad analítica",
+        "global_fields": (
+            "group_analytic_accounting",
+        ),
+        "company_fields": (),
+    },
+)
 
 # Campos de valores predeterminados (ir.default) en product.template para Alquiler.
 RENTAL_PRODUCT_DEFAULT_MAP = (
@@ -221,6 +301,21 @@ class DhConfigProfile(models.Model):
         string="Bitácora de ejecución",
         readonly=True,
         help="Historial acumulado de cada ejecución de Paso 1 y Paso 2 en este perfil.",
+    )
+    auto_backup_before_apply = fields.Boolean(
+        string="Respaldar ajustes antes de aplicar Paso 2",
+        default=True,
+        help="Si está activo, guarda un respaldo de los valores actuales antes de escribir "
+             "ajustes, parámetros o valores predeterminados en el Paso 2.",
+    )
+    snapshot_ids = fields.One2many(
+        comodel_name="dh.config.snapshot",
+        inverse_name="profile_id",
+        string="Respaldos",
+    )
+    snapshot_count = fields.Integer(
+        string="Cantidad de respaldos",
+        compute="_compute_snapshot_count",
     )
 
     # -------------------------------------------------------------------------
@@ -647,6 +742,22 @@ class DhConfigProfile(models.Model):
             record.missing_modules_count = missing_count
             record.module_status_html = table_html
 
+    @api.depends("snapshot_ids")
+    def _compute_snapshot_count(self):
+        real_ids = [rec_id for rec_id in self.ids if isinstance(rec_id, int)]
+        counts = {}
+        if real_ids:
+            counts = {
+                profile.id: count
+                for profile, count in self.env["dh.config.snapshot"]._read_group(
+                    [("profile_id", "in", real_ids)],
+                    ["profile_id"],
+                    ["__count"],
+                )
+            }
+        for record in self:
+            record.snapshot_count = counts.get(record.id, 0)
+
     def _compute_discarded_modules_warning(self):
         state_map = self._get_module_states_map(DISCARDED_MODULES)
         active_states = ("installed", "to install", "to upgrade")
@@ -701,12 +812,12 @@ class DhConfigProfile(models.Model):
     def _run_with_logging(self, func):
         persist_to_db = not tools.config.get("log_db")
         handler = _DhConfigIrLoggingHandler(self.env, persist_to_db=persist_to_db)
-        _logger.addHandler(handler)
+        _MODULE_LOGGER.addHandler(handler)
         try:
             result = func()
             return result, list(handler.messages)
         finally:
-            _logger.removeHandler(handler)
+            _MODULE_LOGGER.removeHandler(handler)
 
     # -------------------------------------------------------------------------
     # Acciones de UI — Paso 1
@@ -940,78 +1051,17 @@ class DhConfigProfile(models.Model):
         params_to_set = []
         skipped_fields = []
 
-        sections = (
-            (
-                "apply_product_config",
-                "Productos",
-                {
-                    "group_product_variant": self.group_product_variant,
-                    "group_uom": self.group_uom,
-                },
-                {},
-            ),
-            (
-                "apply_stock_config",
-                "Inventario",
-                {
-                    "group_stock_production_lot": self.group_stock_production_lot,
-                    "group_stock_multi_locations": self.group_stock_multi_locations,
-                    "group_stock_adv_location": self.group_stock_adv_location,
-                    "group_stock_tracking_owner": self.group_stock_tracking_owner,
-                },
-                {
-                    "stock_text_confirmation": self.stock_text_confirmation,
-                },
-            ),
-            (
-                "apply_purchase_config",
-                "Compras",
-                {
-                    "group_send_reminder": self.group_send_reminder,
-                },
-                {
-                    "po_order_approval": self.po_order_approval,
-                    "po_double_validation_amount": self.po_double_validation_amount,
-                },
-            ),
-            (
-                "apply_sale_config",
-                "Ventas y Portal",
-                {
-                    "group_product_pricelist": self.group_product_pricelist,
-                    "group_sale_order_template": self.group_sale_order_template,
-                    "group_warning_sale": self.group_warning_sale,
-                    "group_auto_done_setting": self.group_auto_done_setting,
-                    "default_invoice_policy": self.default_invoice_policy,
-                },
-                {
-                    "portal_confirmation_sign": self.portal_confirmation_sign,
-                    "portal_confirmation_pay": self.portal_confirmation_pay,
-                },
-            ),
-            (
-                "apply_rental_config",
-                "Alquiler",
-                {
-                    "group_rental_stock_picking": self.group_rental_stock_picking,
-                },
-                {},
-            ),
-            (
-                "apply_analytic_config",
-                "Contabilidad analítica",
-                {
-                    "group_analytic_accounting": self.group_analytic_accounting,
-                },
-                {},
-            ),
-        )
-
-        for switch_field, label, section_global, section_company in sections:
-            if not self[switch_field]:
+        for section in STEP2_SECTIONS:
+            if not self[section["switch_field"]]:
                 continue
-            g_ok, g_skip = self._filter_existing_settings_fields(section_global, settings_fields, label)
-            c_ok, c_skip = self._filter_existing_settings_fields(section_company, settings_fields, label)
+            section_global = {fname: self[fname] for fname in section["global_fields"]}
+            section_company = {fname: self[fname] for fname in section["company_fields"]}
+            g_ok, g_skip = self._filter_existing_settings_fields(
+                section_global, settings_fields, section["label"]
+            )
+            c_ok, c_skip = self._filter_existing_settings_fields(
+                section_company, settings_fields, section["label"]
+            )
             global_vals.update(g_ok)
             company_vals.update(c_ok)
             skipped_fields.extend(g_skip)
@@ -1041,15 +1091,14 @@ class DhConfigProfile(models.Model):
 
         return global_vals, company_vals, params_to_set, skipped_fields
 
-    def _apply_rental_ir_defaults(self):
-        """Aplica ir.default de Alquiler en product.template según compañías elegidas."""
+    def _collect_rental_defaults(self):
+        """Resuelve los defaults ir.default de Alquiler aplicables en product.template."""
         skipped = []
-        applied = []
+        defaults_to_apply = []
         if not self.apply_rental_config:
-            return applied, skipped
+            return defaults_to_apply, skipped
 
         product_fields = self.env["product.template"]._fields
-        defaults_to_apply = []
         for target_field, source_field in RENTAL_PRODUCT_DEFAULT_MAP:
             if target_field in product_fields:
                 defaults_to_apply.append((target_field, self[source_field]))
@@ -1062,6 +1111,88 @@ class DhConfigProfile(models.Model):
                 "no existen en product.template: %s.",
                 ", ".join(skipped),
             )
+        return defaults_to_apply, skipped
+
+    def _get_step2_execution_plan(self):
+        """Calcula qué ajustes, parámetros y defaults tocará el Paso 2 antes de escribir."""
+        self.ensure_one()
+        settings_model = self.env["res.config.settings"].sudo()
+        settings_fields = settings_model._fields
+        module_states = self._get_module_states_map(("auth_signup", "product", "sale"))
+
+        global_vals, company_vals, params_to_set, skipped_fields = self._collect_step2_settings_dicts(
+            settings_fields, module_states
+        )
+        rental_defaults_to_apply, rental_skipped = self._collect_rental_defaults()
+
+        # Incluir sale.automatic_invoice cuando se modifica default_invoice_policy y sale está instalado,
+        # ya que sale/wizard/res_config_settings.py borra ese parámetro si != 'order'.
+        params_map = dict(params_to_set)
+        snapshot_param_keys = list(params_map.keys())
+        snapshot_param_applied = dict(params_map)
+        if (
+            "default_invoice_policy" in global_vals
+            and module_states.get("sale") == "installed"
+            and SALE_AUTO_INVOICE_PARAM not in snapshot_param_keys
+        ):
+            snapshot_param_keys.append(SALE_AUTO_INVOICE_PARAM)
+            if global_vals["default_invoice_policy"] != "order":
+                snapshot_param_applied[SALE_AUTO_INVOICE_PARAM] = False
+
+        has_companies = bool(self.target_company_ids)
+        has_rental_scope = bool(
+            rental_defaults_to_apply and (self.apply_rental_defaults_global or has_companies)
+        )
+        active_sections = []
+        for section in STEP2_SECTIONS:
+            if not self[section["switch_field"]]:
+                continue
+            contributes_global = any(fname in global_vals for fname in section["global_fields"])
+            contributes_company = has_companies and any(
+                fname in company_vals for fname in section["company_fields"]
+            )
+            contributes_auth = (
+                section["switch_field"] == "apply_sale_config"
+                and AUTH_SIGNUP_PARAM in params_map
+            )
+            contributes_rental = (
+                section["switch_field"] == "apply_rental_config"
+                and has_rental_scope
+            )
+            if contributes_global or contributes_company or contributes_auth or contributes_rental:
+                active_sections.append(section["label"])
+
+        if self.apply_dynamic_variant_limit and DYNAMIC_VARIANT_LIMIT_PARAM in params_map:
+            active_sections.append("Límite de variantes")
+
+        has_effective_changes = bool(
+            global_vals
+            or (company_vals and has_companies)
+            or params_to_set
+            or has_rental_scope
+        )
+
+        return {
+            "global_vals": global_vals,
+            "company_vals": company_vals,
+            "params_to_set": params_to_set,
+            "snapshot_param_keys": snapshot_param_keys,
+            "snapshot_param_applied": snapshot_param_applied,
+            "rental_defaults_to_apply": rental_defaults_to_apply,
+            "rental_skipped": rental_skipped,
+            "skipped_fields": list(skipped_fields) + list(rental_skipped),
+            "active_sections": active_sections,
+            "has_effective_changes": has_effective_changes,
+        }
+
+    def _apply_rental_ir_defaults(self, defaults_to_apply=None, skipped=None):
+        """Aplica ir.default de Alquiler en product.template según compañías elegidas."""
+        applied = []
+        if not self.apply_rental_config:
+            return applied, []
+
+        if defaults_to_apply is None or skipped is None:
+            defaults_to_apply, skipped = self._collect_rental_defaults()
 
         if not defaults_to_apply:
             return applied, skipped
@@ -1138,12 +1269,25 @@ class DhConfigProfile(models.Model):
 
         def _execute():
             settings_model = self.env["res.config.settings"].sudo()
-            settings_fields = settings_model._fields
-            module_states = self._get_module_states_map(("auth_signup", "product"))
+            plan = self._get_step2_execution_plan()
+            global_vals = plan["global_vals"]
+            company_vals = plan["company_vals"]
+            params_to_set = plan["params_to_set"]
+            skipped_fields = plan["skipped_fields"]
 
-            global_vals, company_vals, params_to_set, skipped_fields = self._collect_step2_settings_dicts(
-                settings_fields, module_states
-            )
+            # 0. Respaldo automático antes de escribir cualquier ajuste, parámetro o default.
+            snapshot = False
+            if self.auto_backup_before_apply and plan["has_effective_changes"]:
+                snapshot = self.env["dh.config.snapshot"].sudo().create_from_profile_plan(
+                    profile=self,
+                    plan=plan,
+                    trigger_type="auto_pre_apply",
+                )
+                _logger.info(
+                    "dh_config: respaldo automático pre-Paso 2 creado: %s (ID %d).",
+                    snapshot.name,
+                    snapshot.id,
+                )
 
             # 1. Parámetros del sistema (ir.config_parameter)
             icp = self.env["ir.config_parameter"].sudo()
@@ -1179,8 +1323,10 @@ class DhConfigProfile(models.Model):
             self._log_company_scope_notice(company_vals)
 
             # 4. Valores predeterminados (ir.default) de Alquiler
-            rental_applied, rental_skipped = self._apply_rental_ir_defaults()
-            skipped_fields.extend(rental_skipped)
+            rental_applied, _rental_skipped = self._apply_rental_ir_defaults(
+                defaults_to_apply=plan["rental_defaults_to_apply"],
+                skipped=plan["rental_skipped"],
+            )
 
             # 5. Auditoría de módulos descartados
             discarded_detected = self._audit_discarded_modules()
@@ -1193,6 +1339,7 @@ class DhConfigProfile(models.Model):
                 "rental_defaults": rental_applied,
                 "skipped_fields": skipped_fields,
                 "discarded_detected": discarded_detected,
+                "snapshot_id": snapshot.id if snapshot else False,
             }
 
         result, messages = self._run_with_logging(_execute)
@@ -1210,3 +1357,71 @@ class DhConfigProfile(models.Model):
         self.ensure_one()
         self.apply_selected_configurations()
         return {"type": "ir.actions.client", "tag": "reload"}
+
+    # -------------------------------------------------------------------------
+    # Acciones de UI — Respaldos pre-Paso 2
+    # -------------------------------------------------------------------------
+    def action_create_manual_snapshot(self):
+        self.ensure_one()
+        self._ensure_admin()
+
+        def _create_manual():
+            plan = self._get_step2_execution_plan()
+            if not plan["has_effective_changes"]:
+                return False
+            snapshot = self.env["dh.config.snapshot"].sudo().create_from_profile_plan(
+                profile=self,
+                plan=plan,
+                trigger_type="manual",
+            )
+            _logger.info(
+                "dh_config: respaldo manual creado: %s (ID %d).",
+                snapshot.name,
+                snapshot.id,
+            )
+            return snapshot
+
+        snapshot, messages = self._run_with_logging(_create_manual)
+        if not snapshot:
+            if messages:
+                self._append_execution_log(_("Respaldo manual omitido"), messages)
+            return {
+                "type": "ir.actions.client",
+                "tag": "display_notification",
+                "params": {
+                    "title": _("Sin ajustes para respaldar"),
+                    "message": _(
+                        "No hay secciones activas con ajustes, parámetros o compañías "
+                        "aplicables para generar un respaldo."
+                    ),
+                    "type": "warning",
+                    "sticky": False,
+                },
+            }
+
+        self._append_execution_log(_("Respaldo manual creado"), messages)
+        return {
+            "type": "ir.actions.client",
+            "tag": "display_notification",
+            "params": {
+                "title": _("Respaldo creado"),
+                "message": _("Se creó correctamente el respaldo '%s'.") % snapshot.name,
+                "type": "success",
+                "sticky": False,
+            },
+        }
+
+    def action_view_snapshots(self):
+        self.ensure_one()
+        self._ensure_admin()
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Respaldos de configuración"),
+            "res_model": "dh.config.snapshot",
+            "view_mode": "list,form",
+            "domain": [("profile_id", "=", self.id)],
+            "context": {
+                "default_profile_id": self.id,
+                "create": False,
+            },
+        }
