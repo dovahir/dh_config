@@ -36,6 +36,6 @@ Características principales:
     ],
     "license": "LGPL-3",
     "installable": True,
-    "application": False,
+    "application": True,
     "auto_install": False,
 }
